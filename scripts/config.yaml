@@ -1,0 +1,173 @@
+# ================================
+
+# Directory Configuration
+# -----------------------
+directories:
+  # Input directory containing cleaned FASTQ files (*_1.clean.fastq.gz, *_2.clean.fastq.gz)
+  input: "/path/to/wes/wes_input"
+
+  # Output directory for final results (CRAM, VCF, logs)
+  output: "/path/to/wes/wes_output"
+
+  # Temporary directory for intermediate files (will be cleaned up)
+  temp: "/path/to/wes/temp"
+
+  # Backup directory for previous run data (cram, vcf, logs, qc_stats, reference)
+  backup: "/path/to/wes/backup"
+
+  # Scripts directory (where pipeline scripts are run from)
+  scripts: "/path/to/wes/scripts"
+
+# Project Settings
+# ----------------
+project:
+  # Project name for output folder naming (e.g., copd, diabetes, cardiac)
+  # Folders will be named: logs_YYYYMMDD_wes_copd, cram_YYYYMMDD_wes_copd, etc.
+  name: "copd"
+
+# Processing Parameters
+# ---------------------
+processing:
+  # Number of samples to process simultaneously (FAST MODE: increased)
+  batch_size: 6
+
+  # Number of CPU threads to use (FAST MODE: 100 cores - max for your nodes)
+  threads: 24
+
+  # Memory allocation (in GB) (FAST MODE: 100GB)
+  memory_gb: 24
+
+  # JVM memory for Java tools (in GB, should be ~90% of total memory)
+  jvm_memory_gb: 24
+
+
+# Reference Genome
+# ----------------
+reference:
+  # Main reference FASTA file
+  fasta: "/path/to/reference/fasta/GRCh38_reference_genome/GRCh38_full_analysis_set_plus_decoy_hla.fa"
+
+  # WES capture regions BED file
+  bed: "/path/to/reference/exome_bed/hg38_exome_targets.bed"
+
+# Known Sites for BQSR
+# --------------------
+known_sites:
+  snps: "/path/to/reference/bqsr_files/Homo_sapiens_assembly38.dbsnp138.vcf.gz"
+  indels: "/path/to/reference/bqsr_files/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz"
+
+# VQSR Resources
+# --------------
+vqsr_resources:
+  hapmap: "/path/to/reference/vqsr_files/hapmap_3.3.hg38.vcf.gz"
+  omni: "/path/to/reference/vqsr_files/1000G_omni2.5.hg38.vcf.gz"
+  kg_snps: "/path/to/reference/vqsr_files/1000G_phase1.snps.high_confidence.hg38.vcf.gz"
+  dbsnp: "/path/to/reference/bqsr_files/Homo_sapiens_assembly38.dbsnp138.vcf.gz"
+  mills: "/path/to/reference/bqsr_files/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz"
+
+# Tool Paths
+# ----------
+tools:
+  # BWA path (will be added to PATH)
+  bwa: "/path/to/bwa/bin"
+
+  # Samtools path (will be added to PATH)
+  samtools: "/path/to/samtools/bin"
+
+  # Java executable
+  java: "/path/to/java/bin/java"
+
+  # Picard JAR file
+  picard: "/path/to/picard/picard.jar"
+
+  # GATK JAR file
+  gatk: "/path/to/gatk/gatk-package.jar"
+
+  # Spack setup script
+  spack_setup: "/path/to/spack/setup-env.sh"
+
+# QC Tool Conda Environments
+# --------------------------
+qc_tools:
+  # Conda environment for mosdepth (coverage analysis)
+  mosdepth_env: "/path/to/conda/mosdepth_env"
+
+  # Conda environment for verifyBamID2 (contamination check)
+  verifybamid2_env: "/path/to/conda/verifybamid2_env"
+
+  # UPDATE THIS PATH after downloading the resource files
+  verifybamid2_svd_prefix: "/path/to/reference/verify_BAM_RESOURCES/1000g.phase3.100k.b38.vcf.gz.dat"
+
+# BWA Alignment Parameters
+# -------------------------
+# -Y flag enables soft clipping for supplementary alignments
+# -K parameter sets chunk size (FAST MODE: 100M for better performance)
+bwa:
+  use_soft_clipping: true
+  chunk_size: 10000000
+
+# Picard Parameters
+# -----------------
+picard:
+  max_records_in_ram: 5000000 # FAST MODE: increased for better performance
+  validation_stringency: "SILENT"
+  use_threading: true
+
+# GATK BQSR Parameters
+# --------------------
+bqsr:
+  preserve_qscores_less_than: 6
+  downsample_fraction: 0.1
+  static_quantized_quals: [10, 20, 30]
+
+# GATK HaplotypeCaller Parameters
+# --------------------------------
+haplotype_caller:
+  emit_ref_confidence: "GVCF"
+  annotations:
+    - "AlleleFraction"
+    - "DepthPerAlleleBySample"
+    - "Coverage"
+    - "FisherStrand"
+    - "MappingQualityRankSumTest"
+    - "QualByDepth"
+    - "ReadPosRankSumTest"
+    - "RMSMappingQuality"
+    - "StrandOddsRatio"
+    - "InbreedingCoeff"
+
+# VQSR Parameters
+# ---------------
+vqsr:
+  snp:
+    truth_sensitivity: 99.80
+    tranches: [100.0, 99.8, 99.6, 99.4, 99.2, 99.0, 95.0, 90.0]
+    annotations: ["QD", "MQ", "FS", "MQRankSum", "ReadPosRankSum", "SOR"]
+
+  indel:
+    truth_sensitivity: 99.0
+    tranches: [100.0, 99.0, 95.0, 92.0, 90.0]
+    annotations: ["QD", "FS", "ReadPosRankSum", "MQRankSum", "SOR"]
+    max_gaussians: 4
+
+# PBS Job Parameters
+# ------------------
+pbs:
+  queue: "cpu"
+  walltime: "24:00:00"
+  # ncpus and mem will be taken from processing section
+
+# Cleanup Configuration
+# ---------------------
+cleanup:
+  # Delete temp folder after successful completion
+  delete_temp_on_success: true
+
+  # Keep these intermediate files (relative to temp dir)
+  keep_files:
+    - "*.g.vcf.gz" # Keep GVCFs for joint calling
+    - "*.g.vcf.gz.tbi" # Keep GVCF indices
+
+  # Delete these specific patterns immediately after use
+  immediate_delete:
+    - "*_fixedmate.bam"
