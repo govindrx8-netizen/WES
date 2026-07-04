@@ -444,25 +444,34 @@ for ((BATCH=0; BATCH<NUM_BATCHES; BATCH++)); do
         echo "  [$i] ${SAMPLES[$i]}"
     done
 
-    # Choose the appropriate scheduler (PBS or SLURM) by uncommenting below:
+    # Auto-detect scheduler (PBS, SLURM) or fallback to local execution
     BATCH_JOB_ID=""
 
-    # --- For PBS (Torque) ---
-    # if [ -n "$PREV_JOB_ID" ]; then
-    #     BATCH_JOB_ID=$(qsub -W depend=afterany:"${PREV_JOB_ID}" -J ${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" 2>&1) || true
-    # else
-    #     BATCH_JOB_ID=$(qsub -J ${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" 2>&1) || true
-    # fi
-    
-    # --- For SLURM ---
-    # if [ -n "$PREV_JOB_ID" ]; then
-    #     BATCH_JOB_ID=$(sbatch --dependency=afterany:${PREV_JOB_ID} --array=${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" | awk '{print $4}') || true
-    # else
-    #     BATCH_JOB_ID=$(sbatch --array=${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" | awk '{print $4}') || true
-    # fi
+    if command -v qsub &> /dev/null; then
+        if [ -n "$PREV_JOB_ID" ]; then
+            BATCH_JOB_ID=$(qsub -W depend=afterany:"${PREV_JOB_ID}" -J ${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" 2>&1) || true
+        else
+            BATCH_JOB_ID=$(qsub -J ${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" 2>&1) || true
+        fi
+    elif command -v sbatch &> /dev/null; then
+        if [ -n "$PREV_JOB_ID" ]; then
+            BATCH_JOB_ID=$(sbatch --dependency=afterany:${PREV_JOB_ID} --array=${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" | awk '{print $4}') || true
+        else
+            BATCH_JOB_ID=$(sbatch --array=${BATCH_START}-${BATCH_END_IDX} "$ARRAY_WRAPPER" | awk '{print $4}') || true
+        fi
+    else
+        echo -e "${YELLOW}  No scheduler found. Running batch $((BATCH+1)) locally...${NC}"
+        for ((i=BATCH_START; i<=BATCH_END_IDX; i++)); do
+            export PBS_ARRAY_INDEX=$i
+            export PBS_JOBID="local_$$"
+            bash "$ARRAY_WRAPPER" > "${SCRIPT_DIR}/wes_array_${PROJECT_NAME}_local_${i}.log" 2>&1 &
+        done
+        wait
+        BATCH_JOB_ID="local_batch_$BATCH"
+    fi
 
     if [ -z "$BATCH_JOB_ID" ] || echo "$BATCH_JOB_ID" | grep -qi "error\|illegal\|invalid\|usage"; then
-        echo -e "${RED}ERROR: Failed to submit batch $((BATCH+1)). Did you uncomment the qsub/sbatch lines?${NC}"
+        echo -e "${RED}ERROR: Failed to submit batch $((BATCH+1)).${NC}"
         echo "$BATCH_JOB_ID"
         exit 1
     fi
@@ -556,21 +565,26 @@ echo "Finalization script created: $FINALIZE_SCRIPT"
 echo ""
 echo -e "${YELLOW}Submitting finalization job...${NC}"
 
-# Choose the appropriate scheduler by uncommenting one of the lines below:
-# --- For PBS (Torque) ---
-# FINALIZE_JOB_ID=$(qsub -W depend=afterany:"${LAST_ARRAY_JOB_ID}" "$FINALIZE_SCRIPT" 2>&1)
-
-# --- For SLURM ---
-# FINALIZE_JOB_ID=$(sbatch --dependency=afterany:${LAST_ARRAY_JOB_ID} "$FINALIZE_SCRIPT" | awk '{print $4}')
+# Auto-detect scheduler or fallback to local execution
+FINALIZE_JOB_ID=""
+if command -v qsub &> /dev/null; then
+    FINALIZE_JOB_ID=$(qsub -W depend=afterany:"${LAST_ARRAY_JOB_ID}" "$FINALIZE_SCRIPT" 2>&1)
+elif command -v sbatch &> /dev/null; then
+    FINALIZE_JOB_ID=$(sbatch --dependency=afterany:${LAST_ARRAY_JOB_ID} "$FINALIZE_SCRIPT" | awk '{print $4}')
+else
+    echo -e "${YELLOW}  No scheduler found. Running finalization locally...${NC}"
+    export PBS_JOBID="local_finalize_$$"
+    bash "$FINALIZE_SCRIPT" > "${SCRIPT_DIR}/wes_finalize_${PROJECT_NAME}_local.log" 2>&1
+    FINALIZE_JOB_ID="local_finalize"
+fi
 
 if [ -z "$FINALIZE_JOB_ID" ]; then
-    echo -e "${RED}WARNING: Job submission skipped or failed. (Did you uncomment qsub/sbatch?)${NC}"
-    echo "You can manually submit it after array jobs complete:"
-    echo "  For PBS: qsub -W depend=afterany:${LAST_ARRAY_JOB_ID} $FINALIZE_SCRIPT"
-    echo "  For SLURM: sbatch --dependency=afterany:${LAST_ARRAY_JOB_ID} $FINALIZE_SCRIPT"
+    echo -e "${RED}WARNING: Job submission skipped or failed.${NC}"
 else
-    echo -e "${GREEN}Finalization job submitted: $FINALIZE_JOB_ID${NC}"
-    echo "Will run after all sample array jobs complete."
+    echo -e "${GREEN}Finalization job submitted/completed: $FINALIZE_JOB_ID${NC}"
+    if [[ "$FINALIZE_JOB_ID" != local_* ]]; then
+        echo "Will run after all sample array jobs complete."
+    fi
 fi
 
 ################################################################################
